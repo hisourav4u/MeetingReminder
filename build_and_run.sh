@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# build_and_run.sh - builds MeetingReminder with SPM and packages it into a .app bundle.
+# Usage:
+#   ./build_and_run.sh          # debug build + launch
+#   ./build_and_run.sh release  # release build + launch
+#   ./build_and_run.sh build    # build only, don't launch
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
+
+MODE="${1:-debug}"
+LAUNCH=true
+[[ "$MODE" == "build" ]] && { MODE=debug; LAUNCH=false; }
+
+# -- 1. Compile ----------------------------------------------------------------
+echo "Building ($MODE)..."
+if [[ "$MODE" == "release" ]]; then
+    swift build -c release 2>&1
+    BINARY=".build/release/MeetingReminder"
+else
+    swift build 2>&1
+    BINARY=".build/debug/MeetingReminder"
+fi
+echo "Build succeeded"
+
+# -- 2. Assemble the .app bundle -----------------------------------------------
+APP="MeetingReminder.app"
+CONTENTS="$APP/Contents"
+MACOS="$CONTENTS/MacOS"
+
+rm -rf "$APP"
+mkdir -p "$MACOS"
+
+cp "$BINARY" "$MACOS/MeetingReminder"
+sed "s/\$(EXECUTABLE_NAME)/MeetingReminder/g" \
+    "MeetingReminder/Resources/Info.plist" > "$CONTENTS/Info.plist"
+
+echo "App bundle assembled at $APP"
+
+# -- 3. Ad-hoc code signing ----------------------------------------------------
+echo "Signing..."
+codesign --force --deep --sign - "$APP"
+echo "Signed"
+
+# -- 4. Launch -----------------------------------------------------------------
+if [[ "$LAUNCH" == "true" ]]; then
+    pkill -x MeetingReminder 2>/dev/null || true
+    sleep 0.3
+    echo "Launching $APP..."
+    open "$SCRIPT_DIR/$APP"
+    echo "Done! Look for the airplane (✈️) in your menu bar."
+    echo "Click it -> 'Set Up Google Calendar' to connect your calendar."
+    echo "Use 'Test ✈️' button to preview the airplane animation."
+fi
